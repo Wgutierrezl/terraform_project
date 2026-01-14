@@ -14,6 +14,7 @@ data "aws_ami" "amazon_linux" {
   owners = ["amazon"]
 }
 
+# Create S3 Bucket
 resource "aws_s3_bucket" "bucket_demo" {
     bucket = "walter-terraform-demo-1234"
 
@@ -22,15 +23,19 @@ resource "aws_s3_bucket" "bucket_demo" {
     }
 }
 
-
+# Create VPC
 resource "aws_vpc" "lab_vpc" {
     cidr_block = "10.0.0.0/16"
+    enable_dns_support = true
+    enable_dns_hostnames = true
 }
 
+# Create Internet Gateway
 resource "aws_internet_gateway" "igw" {
   vpc_id = aws_vpc.lab_vpc.id
 }
 
+# Create Route Table
 resource "aws_route_table" "public_rt" {
   vpc_id = aws_vpc.lab_vpc.id
 
@@ -40,7 +45,7 @@ resource "aws_route_table" "public_rt" {
   }
 }
 
-
+# Create Subnets
 resource "aws_subnet" "public_1" {
     vpc_id =  aws_vpc.lab_vpc.id
     cidr_block = "10.0.1.0/24"
@@ -67,6 +72,7 @@ resource "aws_subnet" "private_2" {
     availability_zone = "us-east-1b"
 }
 
+# Create DB Subnet Group for RDS Instances
 resource "aws_db_subnet_group" "rds" {
     name = "rds_subnet_group"
     subnet_ids = [
@@ -80,6 +86,21 @@ resource "aws_db_subnet_group" "rds" {
   
 }
 
+# Create DB Subnet Group for RDS MariaDB Instance
+resource "aws_db_subnet_group" "rds-mariadb" {
+    name = "rds_subnet_group_mariadb"
+    subnet_ids = [
+        aws_subnet.public_1.id,
+        aws_subnet.public_2.id
+    ]
+
+    tags = {
+        Name = "RDS Subnet Group MariaDB"
+    }
+  
+}
+
+# Create Security Groups for RDS Instances MYSQL and MariaDB
 resource "aws_security_group" "rds-sg-mysql" {
   name   = "rds-sg-mysql"
   vpc_id = aws_vpc.lab_vpc.id
@@ -99,6 +120,27 @@ resource "aws_security_group" "rds-sg-mysql" {
   }
 }
 
+resource "aws_security_group" "rds-sg-mariadb" {
+  name = "rds-sg-mariadb"
+  vpc_id = aws_vpc.lab_vpc.id
+
+  ingress {
+    from_port = 3306
+    to_port = 3306
+    protocol = "tcp"
+    cidr_blocks = ["192.168.102.119/32"]
+  }
+
+  egress {
+    from_port = 0
+    to_port = 0
+    protocol = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  
+}
+
+# Create MySQL RDS Instance
 resource "aws_db_instance" "mysql_db" {
     identifier = "mysql-db-demo"
     allocated_storage = 20
@@ -112,6 +154,23 @@ resource "aws_db_instance" "mysql_db" {
     db_subnet_group_name = aws_db_subnet_group.rds.name
     vpc_security_group_ids = [aws_security_group.rds-sg-mysql.id]
     skip_final_snapshot = true
+  
+}
+
+# Create MariaDB RDS Instance
+resource "aws_db_instance" "mariadb_db" {
+  identifier = "mariadb-db-demo"
+  allocated_storage = 20
+  engine = "mariadb"
+  engine_version = "10.6"
+  instance_class = "db.t3.micro"
+
+  publicly_accessible = true
+  db_name = "app_db_mariadb"
+  username = "admin"
+  password = "admin123456!"
+  db_subnet_group_name = aws_db_subnet_group.rds-mariadb.name
+  vpc_security_group_ids = [aws_security_group.rds-sg-mariadb.id]
   
 }
 
